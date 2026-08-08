@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NSE Result Screener</title>
+<style>
+  :root {
+    --bg: #0B111E;
+    --panel: #0D1420;
+    --border: #1C2536;
+    --text: #E5E9F0;
+    --muted: #7B8699;
+    --dim: #5A6478;
+    --accent: #22D3B8;
+    --danger: #F87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, "IBM Plex Sans", Segoe UI, sans-serif;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 40px 24px; }
+  header { border-bottom: 1px solid var(--border); padding-bottom: 24px; margin-bottom: 28px; }
+  .title-row { display: flex; align-items: center; gap: 12px; }
+  .bar { width: 8px; height: 32px; background: var(--accent); }
+  h1 { font-size: 24px; font-weight: 600; margin: 0; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); font-size: 13px; margin: 4px 0 0 20px; }
+  .meta { color: var(--dim); font-size: 12px; margin-top: 10px; margin-left: 20px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 16px 18px;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .card.qualifies { border-color: rgba(34,211,184,0.4); background: rgba(34,211,184,0.05); }
+  .symbol-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .symbol { font-weight: 600; font-size: 16px; }
+  .badge {
+    font-size: 10px; font-weight: 600; background: var(--accent); color: var(--bg);
+    padding: 2px 6px; letter-spacing: 0.02em;
+  }
+  .stats { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: var(--muted); }
+  .stats span.good { color: var(--accent); }
+  .score-block { text-align: right; min-width: 70px; }
+  .score { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .score-label { font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; }
+  .empty { color: var(--dim); text-align: center; padding: 60px 0; font-size: 14px; }
+  .footer-note {
+    color: var(--dim); font-size: 12px; margin-top: 24px; border-top: 1px solid var(--border);
+    padding-top: 16px; line-height: 1.6;
+  }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; }
+  .tab-btn {
+    background: transparent; border: 1px solid var(--border); color: var(--muted);
+    padding: 6px 14px; font-size: 12px; cursor: pointer; font-family: inherit;
+  }
+  .tab-btn.active { color: var(--accent); border-color: var(--accent); }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="title-row">
+        <div class="bar"></div>
+        <h1>NSE Result Screener</h1>
+      </div>
+      <p class="sub">Margin &amp; PAT growth &gt; 20%, undervalued, trending — auto-updated every 15 min</p>
+      <p class="meta" id="lastUpdated">Loading...</p>
+    </header>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-filter="qualifying">Qualifying only</button>
+      <button class="tab-btn" data-filter="all">All scanned</button>
+    </div>
+
+    <div id="results"></div>
+
+    <div class="footer-note">
+      Data is produced by a GitHub Actions workflow that polls NSE announcements every 15
+      minutes during market hours and commits results here — this page just reads the
+      resulting JSON file, so it works as a plain static site with no server of its own.
+      If a scan hasn't run yet, this page will show no data until the first workflow run
+      completes (check the Actions tab in the repo).
+    </div>
+  </div>
+
+<script>
+  let currentFilter = "qualifying";
+  let allResults = [];
+
+  function renderResults() {
+    const container = document.getElementById("results");
+    const filtered = currentFilter === "qualifying"
+      ? allResults.filter(r => r.qualifies)
+      : allResults;
+
+    if (filtered.length === 0) {
+      container.innerHTML = '<div class="empty">No results yet. Either the workflow hasn\'t run, or nothing has qualified so far.</div>';
+      return;
+    }
+
+    container.innerHTML = filtered.map(r => `
+      <div class="card ${r.qualifies ? "qualifies" : ""}">
+        <div style="flex:1">
+          <div class="symbol-row">
+            <span class="symbol">${r.symbol}</span>
+            ${r.qualifies ? '<span class="badge">QUALIFIES</span>' : ""}
+          </div>
+          <div class="stats">
+            <span class="${r.margin_growth >= 20 ? "good" : ""}">Margin ${r.margin_growth >= 0 ? "+" : ""}${r.margin_growth}%</span>
+            <span class="${r.pat_growth >= 20 ? "good" : ""}">PAT ${r.pat_growth >= 0 ? "+" : ""}${r.pat_growth}%</span>
+            <span class="${r.is_undervalued ? "good" : ""}">${r.stock_pe && r.sector_pe ? `P/E ${r.stock_pe} vs ${r.sector_pe}` : "P/E n/a"}</span>
+            <span class="${r.is_trending ? "good" : ""}">${r.is_trending ? "Trending up" : "Not trending"}</span>
+            <span>${r.price ? "₹" + r.price : ""}</span>
+          </div>
+        </div>
+        <div class="score-block">
+          <div class="score">${r.score}</div>
+          <div class="score-label">Score</div>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      currentFilter = btn.dataset.filter;
+      renderResults();
+    });
+  });
+
+  fetch("data/candidates.json?_=" + Date.now())
+    .then(res => res.json())
+    .then(data => {
+      allResults = data.results || [];
+      const updated = data.generated_at
+        ? new Date(data.generated_at).toLocaleString()
+        : "never";
+      document.getElementById("lastUpdated").textContent = "Last scan: " + updated;
+      renderResults();
+    })
+    .catch(() => {
+      document.getElementById("lastUpdated").textContent = "No data file yet — waiting for first workflow run.";
+      document.getElementById("results").innerHTML = '<div class="empty">No data yet.</div>';
+    });
+</script>
+</body>
+</html>
